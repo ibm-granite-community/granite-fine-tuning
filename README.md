@@ -21,11 +21,11 @@ The **intended audience** for these tutorials are users who are familiar with fi
 
 Users have their preferences of tools for different use cases. 
 
-| Directory | Use it if | Perils and Pitfalls |
+| Directory | Use it if | What to watch for |
 | --- | --- | --- |
-| **[Axolotl/](axolotl/)** | You already have an Axolotl setup. You have a local GPU and want the shortest correct path. Granite 4.2 needs no custom template here. | The loss mask is derived by *diffing two renders*. It comes out right — by coincidence of two upstream behaviours, not by configuration. |
-| **[Llama-factory/](llama-factory/)** | You already run LLaMA Factory, or you want the richest CLI. | **Both** stock ways of pointing it at Granite 4.2 are broken, and one fails *silently* — `enable_thinking` is simply ignored. And the more expensive one: a setting the config never named (`flash_attn`) defaulted to SDPA, whose backward pass NaNs on this checkpoint. |
-| **[Granite.build/](granite-build/)** | You already have a [granite.build](https://github.com/ibm-granite/granite.build) setup. Compute lives on the cluster; your laptop only builds data and reads reports. | Masking is computed by *measuring render lengths*, which multi-turn Granite 4.2 data breaks silently. |
+| **[Axolotl/](axolotl/)** | For users who prefer Axolotl. You have a local GPU and want the shortest correct path. Granite 4.2 needs no custom template. | The loss mask is derived by *diffing two renders*. It comes out right — by coincidence of two upstream behaviours, not by configuration. |
+| **[Llama-factory/](llama-factory/)** | For users who already run LLaMA Factory, or want the richest CLI. | Both stock ways of pointing it at Granite 4.2 are broken, and one fails *silently* — `enable_thinking` is simply ignored. And the more expensive one: a setting the config never named (`flash_attn`) defaulted to SDPA, whose backward pass NaNs on this checkpoint. |
+| **[Granite.build/](granite-build/)** | You already have a [granite.build](https://github.com/ibm-granite/granite.build) setup or like it for its transparent and reproducible tracking of the process. Most typically, compute lives on the cluster or strong local compute. | Masking is computed by *measuring render lengths*, which multi-turn Granite 4.2 data breaks silently. |
 
 Each directory's `TUTORIAL.md` is the step-by-step walkthrough. Its `README.md` is
 the reference. There are also framework-knowledge files in each directory (`TIPS.md`) independent of this example. All
@@ -63,16 +63,6 @@ Each tutorial proves the loss mask is right *before*
 booking a GPU, because all three frameworks can silently train on the wrong tokens and
 produce an adapter that looks fine.
 
-## Running the tests
-
-Each framework's suite runs from its own directory — they are deliberately not collected
-together, since all three ship a `src.triage` package and a `tests/test_offline.py`:
-
-```bash
-cd axolotl       && pytest -q    # 90 passed
-cd llama-factory && pytest -q    # 92 passed
-cd granite-build && pytest -q    # 105 passed
-```
 
 ## Running example: clinical triage
 We use a common example for all fine-tuning frameworks. We want to create a model for clinical triage. It reads a patient presentation prompt and assigns one of three dispositions, the affected system, recommended action and the specialty in JSON format. It also needs to outline its chain of thought.
@@ -126,9 +116,23 @@ contract intact *while* the model reasons — an untuned Granite 4.2 given a thi
 tends to reason past its token cap and never emit a payload at all. The four benchmark arms,
 `{base, tuned} × {thinking, suppressed}`, exist to separate those two effects.
 
+## Running the tests
+
+Each framework's suite runs from its own directory — they are deliberately not collected
+together, since all three ship a `src.triage` package and a `tests/test_offline.py`:
+
+```bash
+cd axolotl       && pytest -q    # 90 passed
+cd llama-factory && pytest -q    # 92 passed
+cd granite-build && pytest -q    # 105 passed
+```
+
+
 ## Data and licensing
 
-The default corpus is synthetic, generated locally, and carries no third-party license. An
+These tutorials are [Apache 2.0](LICENSE) licensed.
+
+The default example training corpus is synthetic, generated locally, and carries no third-party license. An
 opt-in `--source medqa` path applies weak labels to
 [MedQA-USMLE](https://huggingface.co/datasets/GBaker/MedQA-USMLE-4-options); its terms are
 yours to check. No clinical dataset is vendored. Details in each directory's *Data and
