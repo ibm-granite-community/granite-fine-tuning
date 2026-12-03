@@ -184,49 +184,11 @@ granite.build:
             num_cpus_per_node: 8
             total_memory_per_node: 64Gi
           custom_code_config:
-            github_url: github.ibm.com/granite-dot-build/custom-lora-merge.git
-            setup_command: pip install transformers torch peft
-            start_command: echo GB_PR_MESSAGE Merging {{ bindings.tuned_model.binding.path }} into the base model; python /tmp/merge_lora.py --lora_model_name_or_path {{ bindings.tuned_model.binding.path }} --output_dir $OUTPUT_PATH --pad_to_multiple_of=1
+            # Same repo as the benchmark target; the script is tools/merge_lora.py.
+            github_url: github.com/ibm-granite-community/granite-fine-tuning.git
+            setup_command: cd granite-build && pip install transformers torch peft
+            start_command: set -eu && cd granite-build && echo GB_PR_MESSAGE Merging {{ bindings.tuned_model.binding.path }} into the base model && python -u tools/merge_lora.py --lora_model_name_or_path {{ bindings.tuned_model.binding.path }} --output_dir $OUTPUT_PATH --pad_to_multiple_of=1
             dir_to_save: "."
-          k8s:
-            # The script is injected rather than cloned, so the merge does not depend on
-            # the layout of the repo above.
-            additional_files:
-              /tmp/merge_lora.py: |
-                import argparse
-                from transformers import AutoModelForCausalLM, AutoTokenizer
-                import torch
-                from peft import PeftConfig, PeftModel
-                import os
-                def parse_args():
-                    parser = argparse.ArgumentParser()
-                    parser.add_argument("--lora_model_name_or_path", type=str, required=True)
-                    parser.add_argument("--output_dir", type=str, required=False)
-                    parser.add_argument("--pad_to_multiple_of", type=int, required=False, default=1)
-                    return parser.parse_args()
-
-                if __name__ == "__main__":
-                    args = parse_args()
-                    print(args)
-                    path = args.lora_model_name_or_path
-                    output_dir = args.output_dir if args.output_dir else args.lora_model_name_or_path.rstrip("/") + "_merged/"
-                    peft_config = PeftConfig.from_pretrained(path)
-                    base_model = AutoModelForCausalLM.from_pretrained(peft_config.base_model_name_or_path, torch_dtype=torch.bfloat16,)
-                    print(f"Base model parameters {base_model.num_parameters()}")
-                    tokenizer = AutoTokenizer.from_pretrained(path)
-                    embedding_size = base_model.get_input_embeddings().weight.shape[0]
-                    print(f"embedding_size={embedding_size} len(tokenizer)={len(tokenizer)}")
-                    base_model.resize_token_embeddings(len(tokenizer), pad_to_multiple_of=args.pad_to_multiple_of, mean_resizing=False)
-                    lora_model = PeftModel.from_pretrained(base_model, path)
-                    llm = lora_model.merge_and_unload()
-                    os.makedirs(output_dir, exist_ok=True)
-                    llm.save_pretrained(output_dir)
-                    tokenizer.save_pretrained(output_dir)
-                    try:
-                        files = os.listdir(output_dir)
-                        print(f'Files in {output_dir}:', ' '.join(files))
-                    except FileNotFoundError:
-                        print(f"Error: Directory '{output_dir}' not found.")
 
     ############################################################################
     # 3. fm-eval sanity arm: "did tuning damage general capability?"
@@ -308,10 +270,10 @@ granite.build:
             # and tied-head tables on top of the base.
             total_memory_per_node: 96Gi
           custom_code_config:
-            # Public github.ibm.com repos only, and there is no ref/branch key -- this
+            # Public repos only, and there is no ref/branch key -- this
             # runs whatever is on the default branch at submit time. Land your changes
             # before submitting. (custom_code_lsf has github_ref if you need pinning.)
-            github_url: github.ibm.com/hludwig/granite-fine-tuning.git
+            github_url: github.com/ibm-granite-community/granite-fine-tuning.git
             # Commands run from the clone root and the step has no subdir key, so every
             # one of them has to `cd` here first.
             setup_command: cd granite-build && pip install -r requirements.txt && (python -c "import torch" || pip install torch)

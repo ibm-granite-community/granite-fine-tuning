@@ -215,7 +215,7 @@ because the target declares `intermediate_checkpoint_with_optimizer_state`. Drop
 the submit is rejected.
 
 The `benchmark` target has its own contract, worth knowing before you point it at your own
-repo: `custom_code` clones **public** github.ibm.com repos only, has **no ref or branch
+repo: `custom_code` clones **public** repos only, has **no ref or branch
 key** (so it runs whatever is on the default branch when the build starts — land your
 changes first), and runs every command from the clone root with no subdir option, which is
 why both commands begin `cd granite-build`. `python -u` is not decoration: without it the

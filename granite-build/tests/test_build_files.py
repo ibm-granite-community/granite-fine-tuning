@@ -251,8 +251,9 @@ def test_repo_cloning_steps_cd_into_this_directory(path):
     for name, target in build["targets"].items():
         for step in steps_of(target, CUSTOM_CODE_STEP):
             config = step["config"]["custom_code_config"]
-            if "granite-fine-tuning" not in config["github_url"]:
-                continue  # the merge target clones an unrelated helper repo
+            assert "granite-fine-tuning" in config["github_url"], (
+                f"{name}: every custom_code step clones this repo"
+            )
             for key in ("setup_command", "start_command"):
                 assert "cd granite-build" in config[key], f"{name}.{key}"
 
@@ -267,7 +268,7 @@ def test_generation_arms_run_python_unbuffered(path):
         for step in steps_of(target, CUSTOM_CODE_STEP):
             start = step["config"]["custom_code_config"]["start_command"]
             if "src.triage" not in start:
-                continue  # the merge target runs an injected script, not this package
+                continue  # the merge target runs tools/merge_lora.py, not this package
             assert "python -u -m" in start, (
                 f"{name}: use `python -u -m` so output reaches the log monitor"
             )

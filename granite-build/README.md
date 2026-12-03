@@ -148,6 +148,7 @@ in.
 | `src/triage/gb_masking.py` | Faithful reimplementation of the step's masking handler, plus the multi-turn template patch |
 | `src/triage/preflight.py` | Proves the loss mask against the build YAML you are about to submit |
 | `src/triage/evaluate.py`, `metrics.py` | The 4-arm benchmark, run on a cluster GPU by the `benchmark` target |
+| `tools/merge_lora.py` | Folds the adapter into the base, run on the cluster by the `merge` target |
 | `tests/` | 105 tests, all CPU. `test_build_files.py` pins the YAMLs; `test_template_parity.py` asserts our masking is token-identical to the step's real handler |
 
 ## Hardware

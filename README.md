@@ -74,13 +74,6 @@ cd llama-factory && pytest -q    # 92 passed
 cd granite-build && pytest -q    # 105 passed
 ```
 
-Repo-level tests — which check that the tutorials' commands, paths and links actually
-resolve — run from the root:
-
-```bash
-pytest -q
-```
-
 ## Running example: clinical triage
 We use a common example for all fine-tuning frameworks. We want to create a model for clinical triage. It reads a patient presentation prompt and assigns one of three dispositions, the affected system, recommended action and the specialty in JSON format. It also needs to outline its chain of thought.
 

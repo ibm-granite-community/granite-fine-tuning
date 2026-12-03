@@ -40,7 +40,7 @@ granite.build:
             total_memory_per_node: 96Gi
           custom_code_config:
             # Public repo, default branch -- custom_code has no ref key.
-            github_url: github.ibm.com/hludwig/granite-fine-tuning.git
+            github_url: github.com/ibm-granite-community/granite-fine-tuning.git
             setup_command: cd granite-build && pip install -r requirements.txt && (python -c "import torch" || pip install torch)
             # The gold set is regenerated on the node rather than shipped: the generator is
             # deterministic under --seed, and these flags must match the ones the corpus
