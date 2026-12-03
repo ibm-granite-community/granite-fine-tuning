@@ -118,8 +118,7 @@ tends to reason past its token cap and never emit a payload at all. The four ben
 
 ## Running the tests
 
-Each framework's suite runs from its own directory — they are deliberately not collected
-together, since all three ship a `src.triage` package and a `tests/test_offline.py`:
+Each framework's suite runs from its own directory, since all three ship a `src.triage` package and a `tests/test_offline.py`:
 
 ```bash
 cd axolotl       && pytest -q    # 90 passed
