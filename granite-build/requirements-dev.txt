@@ -1,0 +1,8 @@
+-r requirements.txt
+pytest>=8.0
+
+# Optional, and worth installing: with this present, tests/test_template_parity.py
+# asserts our masking reimplementation is token-identical to the real data handler
+# rather than skipping. Install with --no-deps: its pins are for the cluster image, not
+# for a laptop, and letting them resolve will downgrade torch and transformers.
+#   pip install --no-deps fms-hf-tuning==3.1.0

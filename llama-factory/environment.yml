@@ -1,0 +1,23 @@
+# Minimal conda env; the Python packages come from pip (see TUTORIAL.md).
+#
+# python 3.11 is a floor, not a preference -- LLaMA Factory v0.9.5 declares
+# requires-python >= 3.11.
+#
+# libstdcxx-ng is here for an ABI reason, not a preference. conda-forge's current
+# python links libicu, and libicui18n.so.78 needs CXXABI_1.3.15; the node's
+# /lib64/libstdc++.so.6 is older, so without a libstdc++ inside the env the loader
+# falls back to the system one and `import sqlite3` fails with
+# "version `CXXABI_1.3.15' not found". That surfaces a long way from its cause: the
+# first thing to import sqlite3 here is nltk, several layers into a predict run.
+#
+# Shipping it is necessary but NOT sufficient: conda-forge libraries carry RUNPATH, and
+# LD_LIBRARY_PATH outranks RUNPATH, so the system copy still wins unless this env's lib
+# directory is put first: prepend "$CONDA_PREFIX/lib" to LD_LIBRARY_PATH after
+# activating this env.
+name: llamafactory-granite42
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - libstdcxx-ng>=13
+  - pip

@@ -1,0 +1,49 @@
+# Benchmark an existing adapter, without retraining.
+#
+# One target. Use this to iterate on the benchmark itself, or to re-score an adapter you
+# trained earlier -- 4 arms of generation costs minutes, where the full chained build in
+# triage-tune-eval.yaml pays for ~26 minutes of training first.
+#
+# Point `triage_adapter` at the adapter you want scored, then:
+#
+#   gb build validate -f builds/triage-eval-only.yaml --space public --verbose-validation
+#   gb build start    -f builds/triage-eval-only.yaml --space public
+#
+# The adapter URI comes from the training build:
+#
+#   gb artifact list --build-id <BUILD_ID> --show-all
+
+granite.build:
+  name: granite42-3b-qlora-triage-eval
+
+  targets:
+    benchmark:
+      environment_uri: space://environments/{{ space.variables.DEFAULT_ENVIRONMENT }}
+      inputs:
+        base_model:
+          uri: hf:///models/ibm-granite/granite-4.2-3b
+        # Swap this for your own run's final_checkpoint. The default is the adapter from
+        # build 98c08498, kept so this file is runnable as-is.
+        triage_adapter:
+          uri: lh://prod/granite_dot_build.public/models/model_shared/granite42-3b-qlora-triage_9vrxbqru_final/granite-dot-build
+      outputs:
+        # For custom_code the output artifact's name must equal the target's name.
+        benchmark:
+          uri: lh://{{ space.variables.DEFAULT_LH_ENVIRONMENT }}/{{ space.variables.DEFAULT_LH_NAMESPACE }}/filesets/{{ space.variables.DEFAULT_LH_FILESET_TABLE }}/granite42-3b-qlora-triage-eval_{{ run_metadata.targetsteprun_id | short_hash }}
+      steps:
+      - step_uri: space://steps/custom_code
+        config:
+          compute_config:
+            num_gpus_per_node: 1
+            num_nodes: 1
+            num_cpus_per_node: 8
+            total_memory_per_node: 96Gi
+          custom_code_config:
+            # Public repo, default branch -- custom_code has no ref key.
+            github_url: github.ibm.com/hludwig/granite-fine-tuning.git
+            setup_command: cd granite-build && pip install -r requirements.txt && (python -c "import torch" || pip install torch)
+            # The gold set is regenerated on the node rather than shipped: the generator is
+            # deterministic under --seed, and these flags must match the ones the corpus
+            # was built with or the benchmark scores a different eval set.
+            start_command: set -eu && cd granite-build && echo GB_PR_MESSAGE regenerating the deterministic gold set && python -u -m src.triage.build_dataset --out-dir data --n-train 600 --n-val 60 --n-eval 90 --seed 17 && echo GB_PR_MESSAGE benchmarking base vs adapter && python -u -m src.triage.evaluate --model {{ bindings.base_model.binding.path }} --adapter {{ bindings.triage_adapter.binding.path }} --eval-file data/med_triage_eval.jsonl --max-samples 60 --max-new-tokens 640 --dtype auto --out-dir "$OUTPUT_PATH" && echo GB_PR_MESSAGE benchmark complete && echo "=== report.md ===" && cat "$OUTPUT_PATH/report.md"
+            dir_to_save: "."

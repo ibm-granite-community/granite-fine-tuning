@@ -1,0 +1,44 @@
+# Install a CUDA build of torch FIRST, matching your driver, e.g.
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+# then:
+#   pip install -r requirements.txt
+#
+# LLaMA Factory is pinned to a tag rather than main: this project depends on
+# internals of llamafactory.data.template (register_template's `template_class`
+# argument, ReasoningTemplate, thought_words), which are not a stable public API.
+#
+# v0.9.5 is a floor, not a preference: v0.9.4 has no `preserve_thinking` data
+# argument, so configs/granite42_qlora.yaml fails argument parsing there.
+llamafactory @ git+https://github.com/hiyouga/LLaMA-Factory.git@v0.9.5
+
+# NOT `llamafactory[torch,bitsandbytes,metrics]`: v0.9.5 declares no
+# optional-dependency extras at all, so pip silently ignores any extras you ask
+# for -- and you end up without bitsandbytes, which fails only later at model
+# load with `quantization_bit: 4`. List it explicitly instead.
+# (torch, transformers, peft, accelerate, matplotlib, pyyaml and pydantic ARE in
+# LLaMA Factory's base dependencies; bitsandbytes is not.)
+bitsandbytes>=0.45.0
+
+# Deliberately NOT pinning transformers/peft/accelerate/datasets/trl here.
+# LLaMA Factory 0.9.5 carries narrow ranges for all of them
+# (transformers >=4.55,<=5.6 excluding 4.52.0 and 4.57.0; peft >=0.18.0,<=0.18.1),
+# and a second set of pins in this file would fight its resolver.
+#
+# The one extra constraint this project adds: Granite 4.2's config.json needs
+# transformers >= 4.57.1 (it uses the `rope_parameters` / `dtype` config keys).
+# That is compatible with LLaMA Factory's window; transformers > 5.6.0 is NOT,
+# and fails at import with "Could not import module 'PreTrainedModel'".
+transformers>=4.57.1,<=5.6.0
+
+# Required by any `predict_with_generate` run, which is how the benchmark arms in
+# TUTORIAL.md generate. LLaMA Factory attaches its BLEU/ROUGE metric unconditionally
+# when that flag is set, and the import failure surfaces inside argument validation as
+# "No package metadata was found for ... 'jieba'". Same reason as bitsandbytes above:
+# the `metrics` extra does not exist in v0.9.5, so these have to be listed.
+jieba>=0.42.1
+nltk>=3.8
+rouge-chinese>=1.0.3
+
+# Used directly by this project, outside LLaMA Factory's dependency set.
+pydantic>=2.7
+PyYAML>=6.0

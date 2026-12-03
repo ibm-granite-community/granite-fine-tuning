@@ -1,0 +1,23 @@
+# Merge the adapter into standalone bf16 weights.
+#
+#   llamafactory-cli export configs/merge.yaml
+#
+# Note there is no quantization block here, and that is required: merging into a
+# 4-bit base is not supported, so export loads the base in bf16 and folds the adapter
+# into it. The adapter was fit against quantized activations, so the merged model is
+# not numerically identical to base+adapter at inference. Benchmark it after merging
+# rather than assuming the numbers carry over.
+#
+# Skip this entirely if you are serving with PEFT -- keeping the adapter separate is
+# smaller and lets you swap or disable it.
+
+model_name_or_path: ibm-granite/granite-4.2-3b
+adapter_name_or_path: outputs/granite42-3b-qlora-triage
+trust_remote_code: true
+
+template: granite42
+
+export_dir: outputs/granite42-3b-triage-merged
+export_size: 4          # shard size in GB
+export_device: cpu      # `auto` uses the accelerator; cpu is slower and always works
+export_legacy_format: false

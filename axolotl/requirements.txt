@@ -1,0 +1,27 @@
+# Install torch for YOUR accelerator FIRST, matching Axolotl's supported range
+# (>=2.11.0,<=2.12.1 for axolotl 0.18.0), e.g.
+#   pip install 'torch>=2.11,<=2.12.1' --index-url https://download.pytorch.org/whl/cu126
+# The backend directory has to carry a torch in that range, and most do not: cu124 stops at
+# 2.6.0 and rocm6.2 at 2.5.1, so those fail the pin outright. cu126, cu130, rocm7.1, xpu and
+# cpu all work. TUTORIAL.md Step 2 has the one-liner for checking an index yourself.
+# then:
+#   pip install -r requirements.txt
+#
+# Axolotl is pinned to an exact release because this project depends on the behaviour
+# of `axolotl.prompt_strategies.chat_template` -- specifically that turn boundaries are
+# found by diffing a `[[dummy_message]]` render against the real one. That is an
+# implementation detail, not a public API, and tests/test_template_parity.py pins the
+# consequences of it for Granite 4.2.
+axolotl==0.18.0
+
+# Do NOT add transformers / peft / accelerate / datasets / trl / bitsandbytes pins here.
+# Axolotl 0.18.0 pins every one of them with `==` (transformers==5.14.1, peft==0.19.1,
+# accelerate==1.13.0, datasets==4.8.4, trl==1.8.0, bitsandbytes==0.49.1). A second pin
+# in this file does not narrow the resolution, it breaks it.
+#
+# Granite 4.2 needs transformers >= 4.57.1 for the `rope_parameters` / `dtype` config
+# keys; Axolotl's pin is far above that, so nothing extra is required.
+
+# Used directly by this project, outside Axolotl's dependency set.
+pydantic>=2.7
+PyYAML>=6.0

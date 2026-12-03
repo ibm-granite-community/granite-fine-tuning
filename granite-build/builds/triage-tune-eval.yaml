@@ -1,0 +1,321 @@
+# QLoRA fine-tune Granite 4.2 3B for schema-constrained clinical triage, then evaluate it.
+#
+# Four targets, one step each. The shape is a DAG, not a line -- `benchmark` binds the
+# adapter directly, so it does not wait on `merge`, and gbserver derives that parallelism
+# from the bindings alone. Nothing below says "run these concurrently".
+#
+#   tune (tuning, 1 GPU)
+#     |-- final_checkpoint --> merge (custom_code, 0 GPU) --> fmeval (fm-eval, 1 GPU)
+#     `-- final_checkpoint --> benchmark (custom_code, 1 GPU)
+#
+# `merge` exists only because fm-eval wants a model path, not an adapter. The 4-arm
+# schema benchmark loads base + adapter itself and skips it.
+#
+#   gb build validate -f builds/triage-tune-eval.yaml --space public --verbose-validation
+#   gb build start    -f builds/triage-tune-eval.yaml --space public
+
+granite.build:
+  name: granite42-3b-qlora-triage
+
+  targets:
+
+    ############################################################################
+    # 1. Tune. Verbatim the config verified by build 98c08498, whose log still shows
+    #    first loss 217.5532 and finite grad_norm throughout. (Its sibling run
+    #    c992a7c6 agreed at 217.36; that build's log has since aged out of the cache.)
+    ############################################################################
+    tune:
+      environment_uri: space://environments/{{ space.variables.DEFAULT_ENVIRONMENT }}
+      inputs:
+        model_to_tune:
+          uri: hf:///models/ibm-granite/granite-4.2-3b
+        # The corpus artifact, content-addressed: `med_triage_sft_<hash>` is a hash of the
+        # corpus bytes, and the generator is deterministic under --seed, so building the
+        # corpus with the tutorial's flags reproduces this exact name. If your push
+        # reported a different hash, your data differs from what this config was verified
+        # against -- swap the URI here (or pass it at submit time with
+        # `--params DATA_URI=...` if you would rather not edit the file).
+        triage_data:
+          uri: lh://prod/granite_dot_build.public/filesets/fileset_shared/med_triage_sft_0e546b4760/granite-dot-build
+      outputs:
+        final_checkpoint:
+          uri: lh://{{ space.variables.DEFAULT_LH_ENVIRONMENT }}/{{ space.variables.DEFAULT_LH_NAMESPACE }}/models/{{ space.variables.DEFAULT_LH_MODEL_TABLE }}/granite42-3b-qlora-triage_{{ run_metadata.targetsteprun_id | short_hash }}_{{ binding.path | path_basename }}
+        # Declaring this output is what makes save_strategy/save_steps mandatory below.
+        intermediate_checkpoint_with_optimizer_state:
+          uri: lh://{{ space.variables.DEFAULT_LH_ENVIRONMENT }}/{{ space.variables.DEFAULT_LH_NAMESPACE }}/models/{{ space.variables.DEFAULT_LH_MODEL_TABLE }}/granite42-3b-qlora-triage_ckpt_{{ run_metadata.targetsteprun_id | short_hash }}_{{ binding.path | path_basename }}
+      steps:
+      - step_uri: space://steps/tuning
+        config:
+          compute_config:
+            # ONE GPU, deliberately. Two fails this recipe -- see TRAPS.md section 10 and the
+            # comment on gradient_accumulation_steps below.
+            num_gpus_per_node: 1
+            num_nodes: 1
+
+          tuning_data_config:
+            dataprocessor:
+              # `default`, not the step's own `odm` default. Online data mixing is a bandit
+              # that reweights several category-tagged corpora against each other; there is
+              # one corpus here, so it is machinery you did not ask for.
+              type: default
+              streaming: false
+              seed: 17
+            datasets:
+            - name: triage_train
+              split:
+                train: 1.0
+              data_paths:
+              - '{{ bindings.triage_data.binding.path }}/med_triage_train.jsonl'
+              data_handlers:
+              # Granite 4.2's *own* Jinja template does the rendering, on the cluster.
+              # granite.build owns no chat-template registry, so there is nothing to
+              # register and nothing to hand-roll -- but this handler infers the loss
+              # boundary by measuring the template's output lengths. See TRAPS.md §3.
+              - name: tokenize_and_apply_chat_template_with_masking
+                arguments:
+                  remove_columns: all
+                  batched: false
+                  fn_kwargs:
+                    conversation_column: messages
+                    # NOT inherited from tuning_config.max_seq_length below. The data
+                    # processor injects only `tokenizer` into fn_kwargs, so omitting this
+                    # leaves the handler's max_seq_length at None and it truncates
+                    # nothing. Spell it out per dataset. TRAPS.md §5.
+                    max_seq_length: 4096
+            - name: triage_val
+              split:
+                validation: 1.0
+              data_paths:
+              - '{{ bindings.triage_data.binding.path }}/med_triage_val.jsonl'
+              data_handlers:
+              - name: tokenize_and_apply_chat_template_with_masking
+                arguments:
+                  remove_columns: all
+                  batched: false
+                  fn_kwargs:
+                    conversation_column: messages
+                    max_seq_length: 4096
+
+          # Every key here becomes a command-line flag for fms-hf-tuning: scalars as
+          # --key="value", lists as --key "a" "b", maps as --key='{json}'. That is why
+          # the acceleration configs below must be lists.
+          tuning_config:
+            peft_method: lora
+            # `r`, not `lora_rank` -- the Helm chart special-cases it into `--r`.
+            r: 32
+            lora_alpha: 64
+            lora_dropout: 0.05
+            target_modules:
+            - q_proj
+            - k_proj
+            - v_proj
+            - o_proj
+            - gate_proj
+            - up_proj
+            - down_proj
+            num_train_epochs: 3.0
+            learning_rate: '0.0001'
+            lr_scheduler_type: cosine
+            warmup_ratio: '0.03'
+            weight_decay: '0.01'
+            max_grad_norm: '1.0'
+            per_device_train_batch_size: 1
+            per_device_eval_batch_size: 1
+            # Effective batch = per_device * accum * num_gpus * num_nodes = 1 * 8 * 1 * 1 = 8,
+            # which is what makes it 600 / 8 * 3 = 225 optimizer steps. Change the GPU count
+            # and you must change this, or the step count and the whole healthy-run table in
+            # TUTORIAL.md move with it. tests/test_build_files.py pins the product at 8.
+            #
+            # Raising the GPU count is not currently an option for this recipe regardless of
+            # the accumulation: build eb2f0c13 tried 2 GPUs and died in the forward pass,
+            # because above one GPU the step enables FSDP, which shards the resized lm_head
+            # that `modules_to_save` needs whole. TRAPS.md section 10 has the arithmetic.
+            gradient_accumulation_steps: 8
+            gradient_checkpointing: true
+            max_seq_length: 4096
+            bf16: true
+            use_flash_attn: true
+            seed: 17
+            logging_steps: '5'
+            eval_strategy: steps
+            eval_steps: '100'
+            # Required, not stylistic: the step's validator rejects the submit if the
+            # intermediate-checkpoint output is declared without these.
+            save_strategy: steps
+            save_steps: '200'
+            save_total_limit: 2
+            # A list, not a map. BNBQLoraConfig is a parsable_dataclass filled positionally
+            # from `--bnb_qlora <quant_type> [<no_peft_model>]`; a map would arrive as one
+            # JSON string and fail inside the dataclass. Delete this key for plain bf16
+            # LoRA, which needs no acceleration plugin. TRAPS.md §7.
+            bnb_qlora:
+            - nf4
+          #
+          # Deliberately absent: response_template, dataset_text_field,
+          # data_formatter_template. The chat-template handler emits pretokenized
+          # input_ids/labels and fms-hf-tuning refuses those flags alongside pretokenized
+          # data -- a hard error at startup. The stock SFTLoRA_FMEval template ships both,
+          # so starting from it and swapping the handler in fails until you delete them.
+          # TRAPS.md §8.
+
+    ############################################################################
+    # 2. Merge the adapter into the base, so fm-eval has a model to load.
+    #    Transcribed from the stock SFTLoRA_FMEval template's merge target.
+    ############################################################################
+    merge:
+      environment_uri: space://environments/{{ space.variables.DEFAULT_ENVIRONMENT }}
+      inputs:
+        # Cross-target reference: the key is `binding:`, not `uri:`, and the value is
+        # "<target>.<output>". This is the edge that makes the DAG. Using `uri:` here is
+        # rejected at validate time with "Unknown URI scheme git uri".
+        tuned_model:
+          binding: tune.final_checkpoint
+      outputs:
+        # For custom_code the output artifact's name MUST equal the containing target's
+        # name. Rename the target and you must rename this too.
+        merge:
+          uri: lh://{{ space.variables.DEFAULT_LH_ENVIRONMENT }}/{{ space.variables.DEFAULT_LH_NAMESPACE }}/models/{{ space.variables.DEFAULT_LH_MODEL_TABLE }}/granite42-3b-qlora-triage-merged_{{ run_metadata.targetsteprun_id | short_hash }}
+      steps:
+      - step_uri: space://steps/custom_code
+        config:
+          compute_config:
+            num_gpus_per_node: 0
+            num_nodes: 1
+            num_cpus_per_node: 8
+            total_memory_per_node: 64Gi
+          custom_code_config:
+            github_url: github.ibm.com/granite-dot-build/custom-lora-merge.git
+            setup_command: pip install transformers torch peft
+            start_command: echo GB_PR_MESSAGE Merging {{ bindings.tuned_model.binding.path }} into the base model; python /tmp/merge_lora.py --lora_model_name_or_path {{ bindings.tuned_model.binding.path }} --output_dir $OUTPUT_PATH --pad_to_multiple_of=1
+            dir_to_save: "."
+          k8s:
+            # The script is injected rather than cloned, so the merge does not depend on
+            # the layout of the repo above.
+            additional_files:
+              /tmp/merge_lora.py: |
+                import argparse
+                from transformers import AutoModelForCausalLM, AutoTokenizer
+                import torch
+                from peft import PeftConfig, PeftModel
+                import os
+                def parse_args():
+                    parser = argparse.ArgumentParser()
+                    parser.add_argument("--lora_model_name_or_path", type=str, required=True)
+                    parser.add_argument("--output_dir", type=str, required=False)
+                    parser.add_argument("--pad_to_multiple_of", type=int, required=False, default=1)
+                    return parser.parse_args()
+
+                if __name__ == "__main__":
+                    args = parse_args()
+                    print(args)
+                    path = args.lora_model_name_or_path
+                    output_dir = args.output_dir if args.output_dir else args.lora_model_name_or_path.rstrip("/") + "_merged/"
+                    peft_config = PeftConfig.from_pretrained(path)
+                    base_model = AutoModelForCausalLM.from_pretrained(peft_config.base_model_name_or_path, torch_dtype=torch.bfloat16,)
+                    print(f"Base model parameters {base_model.num_parameters()}")
+                    tokenizer = AutoTokenizer.from_pretrained(path)
+                    embedding_size = base_model.get_input_embeddings().weight.shape[0]
+                    print(f"embedding_size={embedding_size} len(tokenizer)={len(tokenizer)}")
+                    base_model.resize_token_embeddings(len(tokenizer), pad_to_multiple_of=args.pad_to_multiple_of, mean_resizing=False)
+                    lora_model = PeftModel.from_pretrained(base_model, path)
+                    llm = lora_model.merge_and_unload()
+                    os.makedirs(output_dir, exist_ok=True)
+                    llm.save_pretrained(output_dir)
+                    tokenizer.save_pretrained(output_dir)
+                    try:
+                        files = os.listdir(output_dir)
+                        print(f'Files in {output_dir}:', ' '.join(files))
+                    except FileNotFoundError:
+                        print(f"Error: Directory '{output_dir}' not found.")
+
+    ############################################################################
+    # 3. fm-eval sanity arm: "did tuning damage general capability?"
+    #    This is NOT the triage result -- example_simple_inference is a smoke
+    #    benchmark. Target 4 is where the numbers that matter come from.
+    ############################################################################
+    fmeval:
+      environment_uri: space://environments/{{ space.variables.DEFAULT_ENVIRONMENT }}
+      inputs:
+        merged_model:
+          binding: merge.merge
+      outputs:
+        # Must be named `eval_results`: the step's log monitor hardcodes that binding_id
+        # when it detects the results file, regardless of what the target is called.
+        eval_results:
+          uri: lh://{{ space.variables.DEFAULT_LH_ENVIRONMENT }}/{{ space.variables.DEFAULT_LH_NAMESPACE }}/tables/eval_results_{{ run_metadata.targetsteprun_id | short_hash }}
+      steps:
+      - step_uri: space://steps/fm-eval
+        config:
+          # Set explicitly. The stock template omits it, and a probe run that omitted it
+          # generated at ~54 s/sample for a 3B -- CPU speed. Local HF inference wants a GPU.
+          compute_config:
+            num_gpus_per_node: 1
+            num_nodes: 1
+            num_cpus_per_node: 8
+            total_memory_per_node: 96Gi
+          fm_eval_config:
+            # Local HF inference wants the `huggingface/` prefix; a bare filesystem path
+            # needs two slashes (`huggingface//`).
+            model_path: "huggingface/{{ bindings.merged_model.binding.path }}"
+            benchmark_name: "example_simple_inference"
+            run_env: huggingface
+            predictions_namespace: evaluation
+            # Off, matching the stock template -- and off on evidence, not on default.
+            #
+            # The step docs recommend `formats.chat_api_with_tokenizer_chat_template` for a
+            # local model with no Chat API but a tokenizer chat template, which describes
+            # Granite 4.2, so it looked like the fix for the zero scores below. A two-run A/B
+            # says otherwise: with it, this benchmark's six classification tasks scored
+            # {0, 0, 0, 0.7, 0, 0}; without it, {0, 0, 0.7, 0.5, 0, 0.3}. The formatter removed
+            # two non-zero results and rescued none. rougeL stayed ~0.02 either way.
+            #
+            # Probes 44a9de1c (without) and 96941faa (with). Uncomment only if you re-run that
+            # A/B on your own benchmark and it comes out the other way:
+            # unitxt_overwrite_format:
+            # - "formats.chat_api_with_tokenizer_chat_template[model_name={{ bindings.merged_model.binding.path }}]"
+            #
+            # Also useful while iterating: debug_max_predict_samples (cap instances),
+            # eval_batch_size, filter_by_datasets (run one dataset from the benchmark).
+          k8s:
+            setupcommands:
+            - export UNITXT_ALLOW_UNVERIFIED_CODE=True
+
+    ############################################################################
+    # 4. The result: 4 arms, {base, tuned} x {thinking, suppressed}, scored for
+    #    JSON validity, triage accuracy and reasoning presence.
+    #    Transcribed from build 861b96d6, which ran this exact step successfully.
+    ############################################################################
+    benchmark:
+      environment_uri: space://environments/{{ space.variables.DEFAULT_ENVIRONMENT }}
+      inputs:
+        base_model:
+          uri: hf:///models/ibm-granite/granite-4.2-3b
+        # Binds the adapter, not the merged model -- which is why this target runs
+        # alongside `merge` instead of after it.
+        triage_adapter:
+          binding: tune.final_checkpoint
+      outputs:
+        benchmark:
+          uri: lh://{{ space.variables.DEFAULT_LH_ENVIRONMENT }}/{{ space.variables.DEFAULT_LH_NAMESPACE }}/filesets/{{ space.variables.DEFAULT_LH_FILESET_TABLE }}/granite42-3b-qlora-triage-eval_{{ run_metadata.targetsteprun_id | short_hash }}
+      steps:
+      - step_uri: space://steps/custom_code
+        config:
+          compute_config:
+            num_gpus_per_node: 1
+            num_nodes: 1
+            num_cpus_per_node: 8
+            # Generous on purpose: the adapter's modules_to_save duplicates the embedding
+            # and tied-head tables on top of the base.
+            total_memory_per_node: 96Gi
+          custom_code_config:
+            # Public github.ibm.com repos only, and there is no ref/branch key -- this
+            # runs whatever is on the default branch at submit time. Land your changes
+            # before submitting. (custom_code_lsf has github_ref if you need pinning.)
+            github_url: github.ibm.com/hludwig/granite-fine-tuning.git
+            # Commands run from the clone root and the step has no subdir key, so every
+            # one of them has to `cd` here first.
+            setup_command: cd granite-build && pip install -r requirements.txt && (python -c "import torch" || pip install torch)
+            # `python -u`: without it the step's log monitor sees nothing until the buffer
+            # flushes, which on a 30-minute generation arm looks exactly like a hang.
+            start_command: set -eu && cd granite-build && echo GB_PR_MESSAGE regenerating the deterministic gold set && python -u -m src.triage.build_dataset --out-dir data --n-train 600 --n-val 60 --n-eval 90 --seed 17 && echo GB_PR_MESSAGE benchmarking base vs adapter && python -u -m src.triage.evaluate --model {{ bindings.base_model.binding.path }} --adapter {{ bindings.triage_adapter.binding.path }} --eval-file data/med_triage_eval.jsonl --max-samples 60 --max-new-tokens 640 --dtype auto --out-dir "$OUTPUT_PATH" && echo GB_PR_MESSAGE benchmark complete && echo "=== report.md ===" && cat "$OUTPUT_PATH/report.md"
+            dir_to_save: "."

@@ -1,0 +1,29 @@
+# Interactive check against the adapter.
+#
+#   llamafactory-cli chat configs/chat.yaml
+#
+# Paste a patient presentation and read the reply. Type `exit` to leave, `clear` to
+# reset history. Toggle the reasoning path by overriding on the command line:
+#
+#   llamafactory-cli chat configs/chat.yaml enable_thinking=false
+#
+# This is the fastest way to see what the adapter actually learned, and the fastest
+# way to notice a template problem -- markup leaking into the reply means the
+# template used here disagrees with the one used for training.
+
+model_name_or_path: ibm-granite/granite-4.2-3b
+adapter_name_or_path: outputs/granite42-3b-qlora-triage
+trust_remote_code: true
+
+quantization_bit: 4
+quantization_method: bnb
+quantization_type: nf4
+double_quantization: true
+flash_attn: disabled
+
+template: granite42
+enable_thinking: true
+
+infer_backend: huggingface
+max_new_tokens: 640
+do_sample: false

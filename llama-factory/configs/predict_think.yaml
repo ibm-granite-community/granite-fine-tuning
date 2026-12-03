@@ -1,0 +1,55 @@
+# Batch generation over the held-out split, thinking enabled.
+#
+#   llamafactory-cli train configs/predict_think.yaml
+#
+# Writes generated_predictions.jsonl to output_dir -- one {prompt, predict, label}
+# record per sample, where `predict` holds the new tokens only. Also writes
+# predict_results.json with runtime and samples/sec.
+#
+# For the un-tuned baseline, override on the command line rather than copying this
+# file:
+#
+#   llamafactory-cli train configs/predict_think.yaml \
+#       adapter_name_or_path=null output_dir=outputs/predict-base-think
+
+### model
+model_name_or_path: ibm-granite/granite-4.2-3b
+adapter_name_or_path: outputs/granite42-3b-qlora-triage
+trust_remote_code: true
+
+# Benchmark the adapter under the precision it was trained in.
+quantization_bit: 4
+quantization_method: bnb
+quantization_type: nf4
+double_quantization: true
+flash_attn: disabled
+
+### generation
+stage: sft
+do_train: false
+do_predict: true
+predict_with_generate: true
+max_new_tokens: 640
+do_sample: false           # greedy, so a re-run moves only on numerical noise
+
+### template
+# enable_thinking: true makes the prompt end `<|im_start|>assistant\n<think>\n`, so
+# the completion opens mid-reasoning and closes with `</think>`. Anything measuring
+# reasoning presence has to split on the closing tag -- there is no opening tag in
+# the completion to match.
+template: granite42
+enable_thinking: true
+
+### dataset
+eval_dataset: med_triage_eval
+dataset_dir: data
+cutoff_len: 4096
+max_samples: 60
+overwrite_cache: true
+preprocessing_num_workers: 8
+
+### output
+output_dir: outputs/predict-tuned-think
+overwrite_output_dir: true
+per_device_eval_batch_size: 1
+report_to: none

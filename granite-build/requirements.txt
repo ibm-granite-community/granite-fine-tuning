@@ -1,0 +1,35 @@
+# Nothing here trains. The GPUs live on the granite.build cluster, and the `tuning` step
+# supplies its own fms-hf-tuning image there. These are the local dependencies for
+# building the corpus, preflighting the masking contract, and running the benchmark.
+#
+# For the benchmark you need a CUDA build of torch. PyPI's own default wheel already is one,
+# so plain `pip install torch` is usually right:
+#   pip install torch
+# Reach for a vendor index only when your driver needs a specific CUDA variant, and check that
+# the one you pick actually carries a recent torch -- each `whl/<backend>` directory is frozen
+# when that variant stops shipping. `cu124` stops at torch 2.6.0 and this comment named it for
+# a long time. `cu126`, `cu128` and `cu130` are current at the time of writing:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu126
+#
+# torch is deliberately NOT pinned below. On the cluster the step image supplies its own
+# driver-matched build, and a pin here would reinstall over it. Note that `peft` and
+# `accelerate` both require torch, so omitting it does not prevent a resolve from installing
+# one when none is present -- it only prevents *this* file from choosing the version.
+
+# Granite 4.2's config.json uses the `rope_parameters` / `dtype` keys, which need >= 4.57.1.
+# Pinned below 5.0 because transformers 5.x changed `apply_chat_template(tokenize=True)` to
+# return a BatchEncoding instead of a tensor, which breaks the tuning step's own masking
+# handler -- see tests/test_template_parity.py. Our reimplementation tolerates both, so
+# preflight works either way; the pin exists so the parity test can actually run.
+transformers>=4.57.1,<5.0
+
+PyYAML>=6.0
+pydantic>=2.7
+peft>=0.18.0
+
+# Needed by the benchmark's `device_map="auto"` on GPU. A CPU-only run never reaches that
+# branch, so leaving it out looks fine locally and fails on the first accelerator.
+accelerate>=0.34
+
+# Optional: only needed for `evaluate.py --load-4bit`.
+# bitsandbytes>=0.45

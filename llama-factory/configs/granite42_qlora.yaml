@@ -1,0 +1,97 @@
+# 4-bit QLoRA SFT of Granite 4.2 3B on reasoning + schema-constrained JSON targets.
+#
+#   llamafactory-cli train configs/granite42_qlora.yaml
+#
+# Requires `python tools/register_template.py` first, which puts `granite42` in
+# LLaMA Factory's template registry. Without it this file fails immediately with
+# "Template granite42 does not exist."
+
+### model
+model_name_or_path: ibm-granite/granite-4.2-3b
+trust_remote_code: true
+
+### quantization -- 4-bit NF4, fits 3B plus optimizer state in about 12 GB.
+# `bnb` is the value LLaMA Factory expects here, not `bitsandbytes`.
+quantization_bit: 4
+quantization_method: bnb
+quantization_type: nf4
+double_quantization: true
+
+### attention -- `disabled` is LLaMA Factory's name for eager, and it is load-bearing.
+# Leaving this key out is not neutral: LLaMA Factory defaults `flash_attn` to `auto`,
+# which delegates the choice to transformers, which picks SDPA -- whose backward pass
+# emits non-finite gradients for this checkpoint on transformers 5.6.0. The forward
+# pass is fine and the job still exits 0, so the only symptom is a dead adapter.
+#
+# Confirm which kernel you got: the log says `Using vanilla attention implementation.`
+# Re-test SDPA after a transformers upgrade -- but not because eager costs you throughput.
+# That was the assumption, and a controlled A/B (same commit, corpus and seed, differing only
+# in the attention key) measured eager at 360.7 s against SDPA's 363.7 s, eager marginally
+# *faster* and well inside the run-to-run spread. There is no speed argument to weigh against
+# eager's safety here; re-test because the correctness question reopens on a newer
+# transformers, not because you are paying for it.
+flash_attn: disabled
+
+### numerical stabilizers for a quantized base
+# upcast_layernorm: layernorm weights in fp32; LLaMA Factory only warns if it is off.
+# use_reentrant_gc: reentrant checkpointing can sever the autograd graph.
+upcast_layernorm: true
+use_reentrant_gc: false
+
+### method
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 32
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target: q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj
+
+### template
+# Granite 4.2 is ChatML with a prefilled opening think tag. `granite42` is a
+# ReasoningTemplate, which is what makes the two keys below mean anything -- on a
+# plain Template they are parsed and ignored.
+template: granite42
+enable_thinking: true      # keep <think> inside the loss-bearing span
+preserve_thinking: true    # retain reasoning in history if data becomes multi-turn
+
+### dataset
+dataset: med_triage_train
+eval_dataset: med_triage_val
+dataset_dir: data
+cutoff_len: 4096
+train_on_prompt: false     # loss on the assistant turn only
+mask_history: false
+overwrite_cache: true
+preprocessing_num_workers: 8
+dataloader_num_workers: 2
+
+### output
+output_dir: outputs/granite42-3b-qlora-triage
+overwrite_output_dir: true
+# Every step, not every fifth. A divergence in the first few steps is invisible at
+# logging_steps: 5, and the loss column is filtered (HF substitutes the running mean
+# for a non-finite step) so `grad_norm` is the column that tells you the truth.
+logging_steps: 1
+save_steps: 200
+save_total_limit: 2
+plot_loss: true
+report_to: none
+
+### train
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8     # effective batch size 8
+learning_rate: 1.0e-4
+num_train_epochs: 3.0
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+weight_decay: 0.01
+max_grad_norm: 1.0
+bf16: true
+gradient_checkpointing: true
+seed: 17
+
+### eval
+per_device_eval_batch_size: 1
+eval_strategy: steps
+eval_steps: 100

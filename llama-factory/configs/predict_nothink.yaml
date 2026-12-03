@@ -1,0 +1,51 @@
+# Batch generation over the held-out split, thinking suppressed.
+#
+#   llamafactory-cli train configs/predict_nothink.yaml
+#
+# Identical to predict_think.yaml except for enable_thinking and output_dir. Run both:
+# an adapter trained with thinking on can be worse than the un-tuned base model on
+# this path, and only this arm shows it.
+#
+# Baseline:
+#   llamafactory-cli train configs/predict_nothink.yaml \
+#       adapter_name_or_path=null output_dir=outputs/predict-base-nothink
+
+### model
+model_name_or_path: ibm-granite/granite-4.2-3b
+adapter_name_or_path: outputs/granite42-3b-qlora-triage
+trust_remote_code: true
+
+quantization_bit: 4
+quantization_method: bnb
+quantization_type: nf4
+double_quantization: true
+flash_attn: disabled
+
+### generation
+stage: sft
+do_train: false
+do_predict: true
+predict_with_generate: true
+max_new_tokens: 640
+do_sample: false
+
+### template
+# enable_thinking: false makes the prompt end `<|im_start|>assistant\n<think></think>`
+# -- the block is already closed, so a completion containing no `</think>` is correct
+# here, not truncated. Score this arm with that in mind.
+template: granite42
+enable_thinking: false
+
+### dataset
+eval_dataset: med_triage_eval
+dataset_dir: data
+cutoff_len: 4096
+max_samples: 60
+overwrite_cache: true
+preprocessing_num_workers: 8
+
+### output
+output_dir: outputs/predict-tuned-nothink
+overwrite_output_dir: true
+per_device_eval_batch_size: 1
+report_to: none

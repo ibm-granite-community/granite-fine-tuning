@@ -1,0 +1,127 @@
+# 4-bit QLoRA SFT of Granite 4.2 3B for schema-constrained clinical triage (Axolotl).
+#
+# Train it with Axolotl's own CLI:
+#   axolotl train configs/granite42_3b_qlora_triage.yaml
+#
+# Override any key below for a single run with the matching Axolotl flag -- there is one
+# per config key, in kebab-case: `--num-epochs 1`, `--sequence-len 2048`,
+# `--attn-implementation sdpa`, `--no-load-in-4bit`.
+#
+# `python -m src.triage.train --preflight` prints the loss mask without a GPU, and
+# `--dry-run` validates this file against mistakes Axolotl itself accepts in silence.
+# Neither is required for correctness -- no template has to be registered in-process.
+
+### model
+base_model: ibm-granite/granite-4.2-3b
+trust_remote_code: true
+
+### chat template
+# `tokenizer_default` (also Axolotl's default) uses Granite 4.2's own Jinja template,
+# so the training text is byte-identical to what the model sees at inference.
+#
+# Do NOT set this to `chatml`. Granite 4.2 *is* ChatML, so it looks right and even
+# produces the same training text -- but Axolotl's bare chatml template does not
+# prepend `<think></think>` to the boundary-probe render, which pulls the prefilled
+# `<think>` token into the loss span; and Axolotl writes whatever template you select
+# into the saved tokenizer_config.json, so the adapter would ship a tokenizer that no
+# longer prefills anything and no longer honours `enable_thinking`.
+chat_template: tokenizer_default
+
+### attention
+# Stated rather than inherited. Axolotl prints its resolved config through
+# `model_dump(exclude_none=True)`, so a key nobody set is omitted rather than shown
+# as null -- and Axolotl logs no attention banner. An unset key is therefore an
+# unobservable choice of whatever `transformers` defaults to (today sdpa).
+#
+# `eager` is the conservative value for this checkpoint: SDPA's backward pass emits
+# non-finite gradients for granite-4.2-3b under transformers <=5.6.0, and that failure
+# is silent -- `loss: 0`, `grad_norm: nan`, a normal-looking adapter, exit 0. Axolotl
+# 0.18.0 pins transformers==5.14.1, above that band, where sdpa is healthy too. Eager
+# cannot hit the failure on any pinned version, which is why it is the default here;
+# `--attn-implementation sdpa` switches for a single run.
+#
+# AND IT COSTS NOTHING MEASURABLE. A controlled 2-GPU A/B on this recipe -- same commit,
+# same corpus, same seed, differing only in this key -- returned eager 360.7 s and sdpa
+# 363.7 s of `train_runtime` (0.624 vs 0.619 steps/s), both with 0 non-finite gradients
+# over 225 steps. Eager was the *faster* arm by 0.8%, which is inside run-to-run noise:
+# a third run on the inherited sdpa default took 369.8 s. So do not budget a throughput
+# penalty for eager at this context length; earlier revisions of this comment predicted
+# one, before it was measured. `attn_implementation` is the canonical key in 0.18.0 --
+# the per-kernel booleans (`sdp_attention`, `eager_attention`, ...) still work but are
+# deprecated, and setting both forms raises.
+attn_implementation: eager
+
+### 4-bit QLoRA
+# `adapter: qlora` + `load_in_4bit` is the whole quantization config: Axolotl builds
+# the BitsAndBytesConfig with nf4, double quantization, and bf16 compute taken from
+# the `bf16` flag below. Use `bnb_config_kwargs` only to deviate from that.
+load_in_4bit: true
+adapter: qlora
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.05
+# All linear projections in the attention and MLP blocks. `lora_target_linear: true`
+# would find the same seven; they are named explicitly so a rename upstream fails
+# loudly instead of quietly training fewer modules.
+lora_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+
+### dataset
+# No registry file to maintain -- the path and type are the wiring. `roles_to_train`
+# and `train_on_eos` are Axolotl's defaults for this strategy, set explicitly because
+# `train_on_eos: none` silently produces a model that never stops generating.
+datasets:
+  - path: data/med_triage_train.jsonl
+    ds_type: json
+    type: chat_template
+    field_messages: messages
+    roles_to_train:
+      - assistant
+    train_on_eos: turn
+test_datasets:
+  - path: data/med_triage_val.jsonl
+    ds_type: json
+    split: train
+    type: chat_template
+    field_messages: messages
+    roles_to_train:
+      - assistant
+    train_on_eos: turn
+
+dataset_prepared_path: outputs/prepared
+sequence_len: 4096
+train_on_inputs: false            # loss on assistant turns only
+# Packing is supported (sdpa decontaminates) but left off: it changes what a step
+# means, and the reference hyperparameters below assume one example per micro-batch.
+sample_packing: false
+pad_to_sequence_len: false
+
+### output
+output_dir: outputs/granite42-3b-qlora-triage
+logging_steps: 5
+save_steps: 200
+save_total_limit: 2
+save_safetensors: true
+
+### train
+micro_batch_size: 1
+gradient_accumulation_steps: 8    # effective batch size 8 on one GPU
+num_epochs: 3
+learning_rate: 1.0e-4
+optimizer: adamw_torch            # adamw_bnb_8bit trades a little accuracy for memory
+lr_scheduler: cosine
+warmup_ratio: 0.03
+weight_decay: 0.01
+max_grad_norm: 1.0
+bf16: true                        # also the 4-bit compute dtype
+gradient_checkpointing: true
+seed: 17
+
+### eval
+eval_steps: 100
