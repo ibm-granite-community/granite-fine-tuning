@@ -1,6 +1,6 @@
 # Tutorial: Fine-tuning Granite 4.2 on granite.build
 
-This tutorial is for users familar with [granite.build](https://github.com/ibm-granite/granite.build). This tutorial give you a walk-through about Granite 4.2 needs from the `tuning`
+This tutorial is for users familiar with [granite.build](https://github.com/ibm-granite/granite.build). This tutorial gives you a walk-through about Granite 4.2 needs from the `tuning`
 step, and that is almost entirely a **data and masking** story rather than a
 hyperparameter one. This walks one worked example end-to-end: a QLoRA adapter that makes
 Granite 4.2 3B reason in `<think>` tags and then emit a schema-valid JSON triage payload.
@@ -18,7 +18,7 @@ There are two build files:
 | [`builds/triage-eval-only.yaml`](builds/triage-eval-only.yaml) | One target: benchmark an adapter you already have; benchmarking only. |
 
 If you want the framework knowledge without the walkthrough, read
-[TRAPS.md](TRAPS.md) instead — it is the reference, and it is where every claim below is
+[TIPS.md](TIPS.md) instead — it is the reference, and it is where every claim below is
 justified.
 
 ---
@@ -117,7 +117,7 @@ The four lines that matter:
 - **`mask is contiguous: True`** — one leading masked block. A hole in the middle of
   single-turn data means the arithmetic slipped.
 - **`prefix property: holds`** — the multi-turn trap did not bite. It will the moment your
-  corpus grows a second user turn; see [TRAPS.md](TRAPS.md) §4 and pass
+  corpus grows a second user turn; see [TIPS.md](TIPS.md) §4 and pass
   `--patch-chat-template`.
 
 Exit status is 1 when the mask cannot be trusted, so this works as a gate in CI.
@@ -215,7 +215,7 @@ because the target declares `intermediate_checkpoint_with_optimizer_state`. Drop
 the submit is rejected.
 
 The `benchmark` target has its own contract, worth knowing before you point it at your own
-repo: `custom_code` clones **public** github.ibm.com repos only, has **no ref or branch
+repo: `custom_code` clones **public** repos only, has **no ref or branch
 key** (so it runs whatever is on the default branch when the build starts — land your
 changes first), and runs every command from the clone root with no subdir option, which is
 why both commands begin `cd granite-build`. `python -u` is not decoration: without it the
@@ -461,10 +461,10 @@ This is also the right place to change what "good" means — `--max-samples`,
 
 | Want | Change |
 | --- | --- |
-| More GPUs | **Not available for this recipe** — above one GPU the step enables FSDP, which shards the resized `lm_head` that `modules_to_save` needs whole, and the first forward pass dies. See [TRAPS.md](TRAPS.md) §10. If you drop the added token you can try it, halving `gradient_accumulation_steps` per doubling to hold the effective batch |
+| More GPUs | **Not available for this recipe** — above one GPU the step enables FSDP, which shards the resized `lm_head` that `modules_to_save` needs whole, and the first forward pass dies. See [TIPS.md](TIPS.md) §10. If you drop the added token you can try it, halving `gradient_accumulation_steps` per doubling to hold the effective batch |
 | Plain bf16 LoRA | delete `bnb_qlora` — no acceleration plugin needed |
 | A quick smoke test | add `max_steps: "20"` to `tuning_config` |
-| Multi-turn data | `--patch-chat-template` in Step 2, then ship the patched template as `dataprocessor.chat_template` — `{% raw %}`-fenced, because gbserver Jinja-renders the whole build YAML server-side ([TRAPS.md](TRAPS.md) §9) |
+| Multi-turn data | `--patch-chat-template` in Step 2, then ship the patched template as `dataprocessor.chat_template` — `{% raw %}`-fenced, because gbserver Jinja-renders the whole build YAML server-side ([TIPS.md](TIPS.md) §9) |
 | A different base | swap `model_to_tune`; re-run Step 2 before anything else |
 
 ---

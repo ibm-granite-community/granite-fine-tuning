@@ -12,7 +12,7 @@ vignette ──▶ <think> 4 numbered reasoning steps </think> ──▶ ```json
 
 The two main pieces of information are: 
 - **[TUTORIAL.md](TUTORIAL.md).** - a step-by-step tutorial how to fine-tune a Granit 4.2 3B model.
-- **[TRAPS.md](TRAPS.md)** - the reference of traps and verification recipes, independent of this example.
+- **[TIPS.md](TIPS.md)** - the reference of traps and verification recipes, independent of this example.
 
 ## The short version
 
@@ -58,7 +58,7 @@ failure modes: both base arms and `tuned-think` are `OK` 60; `tuned-nothink` is
 
 ```
 TUTORIAL.md            the how-to
-TRAPS.md               traps and verification recipes
+TIPS.md                traps and verification recipes
 template/granite42.py  the chat template
 configs/               one LLaMA Factory YAML per command
 tools/                 register_template, check_template, show_mask, score

@@ -7,7 +7,7 @@ never emits `<think>` -- it emits reasoning, then `</think>`, then the answer.
 No stock LLaMA Factory template matches. `granite3` and `granite4` both emit Granite
 3.x role markup (`<|start_of_role|>`), which is not in this vocabulary, and omitting
 `template` makes LLaMA Factory derive one by slicing rendered strings, which lands
-mid-tag and silently downgrades to a non-reasoning template. See TRAPS.md.
+mid-tag and silently downgrades to a non-reasoning template. See TIPS.md.
 
 This file is the whole fix. `tools/register_template.py` copies it into LLaMA
 Factory's own package so that every `llamafactory-cli` subcommand can resolve

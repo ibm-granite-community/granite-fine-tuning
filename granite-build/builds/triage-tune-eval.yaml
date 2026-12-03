@@ -47,7 +47,7 @@ granite.build:
       - step_uri: space://steps/tuning
         config:
           compute_config:
-            # ONE GPU, deliberately. Two fails this recipe -- see TRAPS.md section 10 and the
+            # ONE GPU, deliberately. Two fails this recipe -- see TIPS.md section 10 and the
             # comment on gradient_accumulation_steps below.
             num_gpus_per_node: 1
             num_nodes: 1
@@ -70,7 +70,7 @@ granite.build:
               # Granite 4.2's *own* Jinja template does the rendering, on the cluster.
               # granite.build owns no chat-template registry, so there is nothing to
               # register and nothing to hand-roll -- but this handler infers the loss
-              # boundary by measuring the template's output lengths. See TRAPS.md §3.
+              # boundary by measuring the template's output lengths. See TIPS.md §3.
               - name: tokenize_and_apply_chat_template_with_masking
                 arguments:
                   remove_columns: all
@@ -80,7 +80,7 @@ granite.build:
                     # NOT inherited from tuning_config.max_seq_length below. The data
                     # processor injects only `tokenizer` into fn_kwargs, so omitting this
                     # leaves the handler's max_seq_length at None and it truncates
-                    # nothing. Spell it out per dataset. TRAPS.md §5.
+                    # nothing. Spell it out per dataset. TIPS.md §5.
                     max_seq_length: 4096
             - name: triage_val
               split:
@@ -129,7 +129,7 @@ granite.build:
             # Raising the GPU count is not currently an option for this recipe regardless of
             # the accumulation: build eb2f0c13 tried 2 GPUs and died in the forward pass,
             # because above one GPU the step enables FSDP, which shards the resized lm_head
-            # that `modules_to_save` needs whole. TRAPS.md section 10 has the arithmetic.
+            # that `modules_to_save` needs whole. TIPS.md section 10 has the arithmetic.
             gradient_accumulation_steps: 8
             gradient_checkpointing: true
             max_seq_length: 4096
@@ -147,7 +147,7 @@ granite.build:
             # A list, not a map. BNBQLoraConfig is a parsable_dataclass filled positionally
             # from `--bnb_qlora <quant_type> [<no_peft_model>]`; a map would arrive as one
             # JSON string and fail inside the dataclass. Delete this key for plain bf16
-            # LoRA, which needs no acceleration plugin. TRAPS.md §7.
+            # LoRA, which needs no acceleration plugin. TIPS.md §7.
             bnb_qlora:
             - nf4
           #
@@ -156,7 +156,7 @@ granite.build:
           # input_ids/labels and fms-hf-tuning refuses those flags alongside pretokenized
           # data -- a hard error at startup. The stock SFTLoRA_FMEval template ships both,
           # so starting from it and swapping the handler in fails until you delete them.
-          # TRAPS.md §8.
+          # TIPS.md §8.
 
     ############################################################################
     # 2. Merge the adapter into the base, so fm-eval has a model to load.
@@ -184,49 +184,11 @@ granite.build:
             num_cpus_per_node: 8
             total_memory_per_node: 64Gi
           custom_code_config:
-            github_url: github.ibm.com/granite-dot-build/custom-lora-merge.git
-            setup_command: pip install transformers torch peft
-            start_command: echo GB_PR_MESSAGE Merging {{ bindings.tuned_model.binding.path }} into the base model; python /tmp/merge_lora.py --lora_model_name_or_path {{ bindings.tuned_model.binding.path }} --output_dir $OUTPUT_PATH --pad_to_multiple_of=1
+            # Same repo as the benchmark target; the script is tools/merge_lora.py.
+            github_url: github.com/ibm-granite-community/granite-fine-tuning.git
+            setup_command: cd granite-build && pip install transformers torch peft
+            start_command: set -eu && cd granite-build && echo GB_PR_MESSAGE Merging {{ bindings.tuned_model.binding.path }} into the base model && python -u tools/merge_lora.py --lora_model_name_or_path {{ bindings.tuned_model.binding.path }} --output_dir $OUTPUT_PATH --pad_to_multiple_of=1
             dir_to_save: "."
-          k8s:
-            # The script is injected rather than cloned, so the merge does not depend on
-            # the layout of the repo above.
-            additional_files:
-              /tmp/merge_lora.py: |
-                import argparse
-                from transformers import AutoModelForCausalLM, AutoTokenizer
-                import torch
-                from peft import PeftConfig, PeftModel
-                import os
-                def parse_args():
-                    parser = argparse.ArgumentParser()
-                    parser.add_argument("--lora_model_name_or_path", type=str, required=True)
-                    parser.add_argument("--output_dir", type=str, required=False)
-                    parser.add_argument("--pad_to_multiple_of", type=int, required=False, default=1)
-                    return parser.parse_args()
-
-                if __name__ == "__main__":
-                    args = parse_args()
-                    print(args)
-                    path = args.lora_model_name_or_path
-                    output_dir = args.output_dir if args.output_dir else args.lora_model_name_or_path.rstrip("/") + "_merged/"
-                    peft_config = PeftConfig.from_pretrained(path)
-                    base_model = AutoModelForCausalLM.from_pretrained(peft_config.base_model_name_or_path, torch_dtype=torch.bfloat16,)
-                    print(f"Base model parameters {base_model.num_parameters()}")
-                    tokenizer = AutoTokenizer.from_pretrained(path)
-                    embedding_size = base_model.get_input_embeddings().weight.shape[0]
-                    print(f"embedding_size={embedding_size} len(tokenizer)={len(tokenizer)}")
-                    base_model.resize_token_embeddings(len(tokenizer), pad_to_multiple_of=args.pad_to_multiple_of, mean_resizing=False)
-                    lora_model = PeftModel.from_pretrained(base_model, path)
-                    llm = lora_model.merge_and_unload()
-                    os.makedirs(output_dir, exist_ok=True)
-                    llm.save_pretrained(output_dir)
-                    tokenizer.save_pretrained(output_dir)
-                    try:
-                        files = os.listdir(output_dir)
-                        print(f'Files in {output_dir}:', ' '.join(files))
-                    except FileNotFoundError:
-                        print(f"Error: Directory '{output_dir}' not found.")
 
     ############################################################################
     # 3. fm-eval sanity arm: "did tuning damage general capability?"
@@ -308,10 +270,10 @@ granite.build:
             # and tied-head tables on top of the base.
             total_memory_per_node: 96Gi
           custom_code_config:
-            # Public github.ibm.com repos only, and there is no ref/branch key -- this
+            # Public repos only, and there is no ref/branch key -- this
             # runs whatever is on the default branch at submit time. Land your changes
             # before submitting. (custom_code_lsf has github_ref if you need pinning.)
-            github_url: github.ibm.com/hludwig/granite-fine-tuning.git
+            github_url: github.com/ibm-granite-community/granite-fine-tuning.git
             # Commands run from the clone root and the step has no subdir key, so every
             # one of them has to `cd` here first.
             setup_command: cd granite-build && pip install -r requirements.txt && (python -c "import torch" || pip install torch)

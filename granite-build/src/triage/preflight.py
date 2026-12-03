@@ -77,7 +77,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--patch-chat-template",
         action="store_true",
         help="Render with truncate_history_thinking defaulted to False. Required the "
-        "moment your corpus has a second user turn; see TRAPS.md section 4.",
+        "moment your corpus has a second user turn; see TIPS.md section 4.",
     )
     args = parser.parse_args(argv)
 

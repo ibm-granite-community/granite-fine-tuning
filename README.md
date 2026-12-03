@@ -1,6 +1,6 @@
 # Fine-tuning Granite 4.2 
 
-IBM's [Granite family models](https://ibm.com/granite) are great bases for fine tuning specialized models, in particular thinking models. In this repo you find some guidance how to create models derivatives of Granite models, fine-tuning, quantization and so forth. 
+IBM's [Granite family models](https://ibm.com/granite) are great bases for fine tuning specialized models, in particular thinking models. In this repo you find some guidance on how to create derivatives of Granite models, fine-tuning, quantization and so forth. 
 
 It shows how to use different popular fine-tuning frameworks:
 
@@ -8,7 +8,7 @@ It shows how to use different popular fine-tuning frameworks:
 - [LLaMA Factory](https://llamafactory.readthedocs.io/en/latest/)
 - [Granite.build](https://github.com/ibm-granite/granite.build)
 
-Each framework has its own strengths and weaknesses and needs to deal differently with particular features of IBM Granite models. This repo explains this in the course of a consistent example across all framework for illustrative purposes:  *QLoRA fine-tuning `ibm-granite/granite-4.2-3b` to emit
+Each framework has its own strengths and weaknesses and needs to deal differently with particular features of IBM Granite models. This repo explains this in the course of a consistent example across all frameworks for illustrative purposes:  *QLoRA fine-tuning `ibm-granite/granite-4.2-3b` to emit
 schema-constrained clinical triage decisions with visible reasoning.* 
 
 Each framework directory is a complete, self-contained tutorial for this particular framework. Each framework deals differently with specific properties and behaviors of Granite 4.2 models. 
@@ -21,14 +21,14 @@ The **intended audience** for these tutorials are users who are familiar with fi
 
 Users have their preferences of tools for different use cases. 
 
-| Directory | Use it if | Preils and Pitfalls |
+| Directory | Use it if | Perils and Pitfalls |
 | --- | --- | --- |
 | **[Axolotl/](axolotl/)** | You already have an Axolotl setup. You have a local GPU and want the shortest correct path. Granite 4.2 needs no custom template here. | The loss mask is derived by *diffing two renders*. It comes out right — by coincidence of two upstream behaviours, not by configuration. |
 | **[Llama-factory/](llama-factory/)** | You already run LLaMA Factory, or you want the richest CLI. | **Both** stock ways of pointing it at Granite 4.2 are broken, and one fails *silently* — `enable_thinking` is simply ignored. And the more expensive one: a setting the config never named (`flash_attn`) defaulted to SDPA, whose backward pass NaNs on this checkpoint. |
-| **[Granite.build/](granite-build/)** | You alrady have a [granite.build](https://github.com/ibm-granite/granite.build) setup. Compute lives on the cluster; your laptop only builds data and reads reports. | Masking is computed by *measuring render lengths*, which multi-turn Granite 4.2 data breaks silently. |
+| **[Granite.build/](granite-build/)** | You already have a [granite.build](https://github.com/ibm-granite/granite.build) setup. Compute lives on the cluster; your laptop only builds data and reads reports. | Masking is computed by *measuring render lengths*, which multi-turn Granite 4.2 data breaks silently. |
 
 Each directory's `TUTORIAL.md` is the step-by-step walkthrough. Its `README.md` is
-the reference. There are also framework-knowledge files in each directory (`TRAPS.md`) independent of this example. All
+the reference. There are also framework-knowledge files in each directory (`TIPS.md`) independent of this example. All
 three follow that same three-file shape, so what you learn about navigating one transfers to
 the others.
 
@@ -45,11 +45,11 @@ each framework wants on disk (`messages` for Axolotl and granite.build, ShareGPT
 Factory). The vignettes, labels, system prompt and grading are the same code. So a difference
 between two directories is a difference in the *framework*, never in the problem.
 
-**The corpus is synthetic and deliberately easy.** `build_dataset.py` generates the 
+**The corpus is synthetic and deliberately easy.** `build_dataset.py` generates the vignettes
 *from* the label with fixed templates, so gold labels are correct by construction and the
 eval split shares its generator with the training split. This makes the pipeline verifiable
 without a data license. It also means the headline accuracies are a format result, not a
-clinical one.The adapter learns a label-to-pattern mapping, which is what a final training
+clinical one. The adapter learns a label-to-pattern mapping, which is what a final training
 loss on the order of 1e-05 and an `eval_ppl` of 1.0 are reporting.
 
 **Framework dependency.** Granite 4.2 *prefills*
@@ -72,13 +72,6 @@ together, since all three ship a `src.triage` package and a `tests/test_offline.
 cd axolotl       && pytest -q    # 90 passed
 cd llama-factory && pytest -q    # 92 passed
 cd granite-build && pytest -q    # 105 passed
-```
-
-Repo-level tests — which check that the tutorials' commands, paths and links actually
-resolve — run from the root:
-
-```bash
-pytest -q
 ```
 
 ## Running example: clinical triage
@@ -131,8 +124,7 @@ training a reasoning model measurable rather than anecdotal: getting the reasoni
 loss* (all three frameworks can silently train on the wrong tokens), and keeping a machine
 contract intact *while* the model reasons — an untuned Granite 4.2 given a thinking budget
 tends to reason past its token cap and never emit a payload at all. The four benchmark arms,
-`{base, tuned} × {thinking, suppressed}`, exist to separate those two effects. What they
-measured is in [Status](#status) below.
+`{base, tuned} × {thinking, suppressed}`, exist to separate those two effects.
 
 ## Data and licensing
 
