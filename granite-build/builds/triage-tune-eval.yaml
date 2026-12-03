@@ -47,7 +47,7 @@ granite.build:
       - step_uri: space://steps/tuning
         config:
           compute_config:
-            # ONE GPU, deliberately. Two fails this recipe -- see TRAPS.md section 10 and the
+            # ONE GPU, deliberately. Two fails this recipe -- see TIPS.md section 10 and the
             # comment on gradient_accumulation_steps below.
             num_gpus_per_node: 1
             num_nodes: 1
@@ -70,7 +70,7 @@ granite.build:
               # Granite 4.2's *own* Jinja template does the rendering, on the cluster.
               # granite.build owns no chat-template registry, so there is nothing to
               # register and nothing to hand-roll -- but this handler infers the loss
-              # boundary by measuring the template's output lengths. See TRAPS.md §3.
+              # boundary by measuring the template's output lengths. See TIPS.md §3.
               - name: tokenize_and_apply_chat_template_with_masking
                 arguments:
                   remove_columns: all
@@ -80,7 +80,7 @@ granite.build:
                     # NOT inherited from tuning_config.max_seq_length below. The data
                     # processor injects only `tokenizer` into fn_kwargs, so omitting this
                     # leaves the handler's max_seq_length at None and it truncates
-                    # nothing. Spell it out per dataset. TRAPS.md §5.
+                    # nothing. Spell it out per dataset. TIPS.md §5.
                     max_seq_length: 4096
             - name: triage_val
               split:
@@ -129,7 +129,7 @@ granite.build:
             # Raising the GPU count is not currently an option for this recipe regardless of
             # the accumulation: build eb2f0c13 tried 2 GPUs and died in the forward pass,
             # because above one GPU the step enables FSDP, which shards the resized lm_head
-            # that `modules_to_save` needs whole. TRAPS.md section 10 has the arithmetic.
+            # that `modules_to_save` needs whole. TIPS.md section 10 has the arithmetic.
             gradient_accumulation_steps: 8
             gradient_checkpointing: true
             max_seq_length: 4096
@@ -147,7 +147,7 @@ granite.build:
             # A list, not a map. BNBQLoraConfig is a parsable_dataclass filled positionally
             # from `--bnb_qlora <quant_type> [<no_peft_model>]`; a map would arrive as one
             # JSON string and fail inside the dataclass. Delete this key for plain bf16
-            # LoRA, which needs no acceleration plugin. TRAPS.md §7.
+            # LoRA, which needs no acceleration plugin. TIPS.md §7.
             bnb_qlora:
             - nf4
           #
@@ -156,7 +156,7 @@ granite.build:
           # input_ids/labels and fms-hf-tuning refuses those flags alongside pretokenized
           # data -- a hard error at startup. The stock SFTLoRA_FMEval template ships both,
           # so starting from it and swapping the handler in fails until you delete them.
-          # TRAPS.md §8.
+          # TIPS.md §8.
 
     ############################################################################
     # 2. Merge the adapter into the base, so fm-eval has a model to load.

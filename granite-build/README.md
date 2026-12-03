@@ -6,7 +6,7 @@ payload, trained and evaluated entirely through the `tuning`, `custom_code` and 
 steps.
 
 - **[TUTORIAL.md](TUTORIAL.md)** — a detailed, step-by-step tutorial in ten steps.
-- **[TRAPS.md](TRAPS.md)** — the reference on what to consider. Family facts, five verified traps in the
+- **[TIPS.md](TIPS.md)** — the reference on what to consider. Family facts, five verified traps in the
   `tuning` step's data handlers, and the recipes to re-verify each one. Read this if you
   want the knowledge without the walkthrough.
 

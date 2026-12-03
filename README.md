@@ -28,7 +28,7 @@ Users have their preferences of tools for different use cases.
 | **[Granite.build/](granite-build/)** | You already have a [granite.build](https://github.com/ibm-granite/granite.build) setup. Compute lives on the cluster; your laptop only builds data and reads reports. | Masking is computed by *measuring render lengths*, which multi-turn Granite 4.2 data breaks silently. |
 
 Each directory's `TUTORIAL.md` is the step-by-step walkthrough. Its `README.md` is
-the reference. There are also framework-knowledge files in each directory (`TRAPS.md`) independent of this example. All
+the reference. There are also framework-knowledge files in each directory (`TIPS.md`) independent of this example. All
 three follow that same three-file shape, so what you learn about navigating one transfers to
 the others.
 

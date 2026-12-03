@@ -18,7 +18,7 @@ There are two build files:
 | [`builds/triage-eval-only.yaml`](builds/triage-eval-only.yaml) | One target: benchmark an adapter you already have; benchmarking only. |
 
 If you want the framework knowledge without the walkthrough, read
-[TRAPS.md](TRAPS.md) instead — it is the reference, and it is where every claim below is
+[TIPS.md](TIPS.md) instead — it is the reference, and it is where every claim below is
 justified.
 
 ---
@@ -117,7 +117,7 @@ The four lines that matter:
 - **`mask is contiguous: True`** — one leading masked block. A hole in the middle of
   single-turn data means the arithmetic slipped.
 - **`prefix property: holds`** — the multi-turn trap did not bite. It will the moment your
-  corpus grows a second user turn; see [TRAPS.md](TRAPS.md) §4 and pass
+  corpus grows a second user turn; see [TIPS.md](TIPS.md) §4 and pass
   `--patch-chat-template`.
 
 Exit status is 1 when the mask cannot be trusted, so this works as a gate in CI.
@@ -461,10 +461,10 @@ This is also the right place to change what "good" means — `--max-samples`,
 
 | Want | Change |
 | --- | --- |
-| More GPUs | **Not available for this recipe** — above one GPU the step enables FSDP, which shards the resized `lm_head` that `modules_to_save` needs whole, and the first forward pass dies. See [TRAPS.md](TRAPS.md) §10. If you drop the added token you can try it, halving `gradient_accumulation_steps` per doubling to hold the effective batch |
+| More GPUs | **Not available for this recipe** — above one GPU the step enables FSDP, which shards the resized `lm_head` that `modules_to_save` needs whole, and the first forward pass dies. See [TIPS.md](TIPS.md) §10. If you drop the added token you can try it, halving `gradient_accumulation_steps` per doubling to hold the effective batch |
 | Plain bf16 LoRA | delete `bnb_qlora` — no acceleration plugin needed |
 | A quick smoke test | add `max_steps: "20"` to `tuning_config` |
-| Multi-turn data | `--patch-chat-template` in Step 2, then ship the patched template as `dataprocessor.chat_template` — `{% raw %}`-fenced, because gbserver Jinja-renders the whole build YAML server-side ([TRAPS.md](TRAPS.md) §9) |
+| Multi-turn data | `--patch-chat-template` in Step 2, then ship the patched template as `dataprocessor.chat_template` — `{% raw %}`-fenced, because gbserver Jinja-renders the whole build YAML server-side ([TIPS.md](TIPS.md) §9) |
 | A different base | swap `model_to_tune`; re-run Step 2 before anything else |
 
 ---

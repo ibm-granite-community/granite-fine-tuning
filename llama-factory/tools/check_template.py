@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
         derived = parse_template(tokenizer)
         if isinstance(derived, ReasoningTemplate):
             print("  !!  LLaMA Factory now derives a ReasoningTemplate for this checkpoint.")
-            print("      The custom template may no longer be necessary -- re-check §3 of TRAPS.md.")
+            print("      The custom template may no longer be necessary -- re-check §3 of TIPS.md.")
         else:
             slot = derived.format_assistant.slots[0]
             print(f"  ok  auto-parse still yields {type(derived).__name__} with assistant slot {slot!r}")
