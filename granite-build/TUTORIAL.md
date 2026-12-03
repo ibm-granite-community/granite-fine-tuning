@@ -1,6 +1,6 @@
 # Tutorial: Fine-tuning Granite 4.2 on granite.build
 
-This tutorial is for users familar with [granite.build](https://github.com/ibm-granite/granite.build). This tutorial give you a walk-through about Granite 4.2 needs from the `tuning`
+This tutorial is for users familiar with [granite.build](https://github.com/ibm-granite/granite.build). This tutorial gives you a walk-through about Granite 4.2 needs from the `tuning`
 step, and that is almost entirely a **data and masking** story rather than a
 hyperparameter one. This walks one worked example end-to-end: a QLoRA adapter that makes
 Granite 4.2 3B reason in `<think>` tags and then emit a schema-valid JSON triage payload.
